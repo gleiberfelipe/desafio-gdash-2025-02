@@ -1,0 +1,78 @@
+version: "3.8"
+services:
+  mongo:
+    image: mongo:6
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_DATABASE: weather
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017"
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: rabbit
+      RABBITMQ_DEFAULT_PASS: rabbit
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    depends_on:
+      - mongo
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://mongo:27017/weather
+      API_KEY: supersecretworkerkey
+      JWT_SECRET: supersecret_jwt_key
+      OPENAI_API_KEY: "" # opcional
+    ports:
+      - "3000:3000"
+
+  collector:
+    build:
+      context: ./collector
+      dockerfile: Dockerfile
+    depends_on:
+      - rabbitmq
+    environment:
+      RABBITMQ_URL: amqp://rabbit:rabbit@rabbitmq:5672/
+      CITY_LAT: "19.5500"
+      CITY_LON: "43.5600"
+      INTERVAL_SECONDS: "60" # 60s para teste; troque para 900 (15m) em produção
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    depends_on:
+      - rabbitmq
+      - api
+    environment:
+      RABBITMQ_URL: amqp://rabbit:rabbit@rabbitmq:5672/
+      API_URL: http://api:3000
+      API_KEY: supersecretworkerkey
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    environment:
+      VITE_API_URL: http://localhost:3000
+
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
